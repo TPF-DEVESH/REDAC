@@ -1,0 +1,74 @@
+version: '3.9'
+
+services:
+  # ── Next.js App ──────────────────────────────────────────────
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: certflow-app
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+    volumes:
+      - uploads:/app/uploads
+      - logs:/app/logs
+    networks:
+      - certflow-net
+    depends_on:
+      - mongo
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # ── MongoDB ───────────────────────────────────────────────────
+  # Only needed if NOT using MongoDB Atlas.
+  # Comment this out if you're using Atlas and set MONGODB_URI in .env
+  mongo:
+    image: mongo:7.0
+    container_name: certflow-mongo
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: certflow
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-changeme}
+      MONGO_INITDB_DATABASE: certflow
+    volumes:
+      - mongo-data:/data/db
+      - mongo-config:/data/configdb
+    networks:
+      - certflow-net
+    ports:
+      - "27017:27017"   # Remove this in production — only expose to internal network
+
+  # ── Nginx reverse proxy ───────────────────────────────────────
+  nginx:
+    image: nginx:alpine
+    container_name: certflow-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certflow.conf:/etc/nginx/conf.d/certflow.conf:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+      - uploads:/app/uploads:ro
+    networks:
+      - certflow-net
+    depends_on:
+      - app
+
+volumes:
+  mongo-data:
+  mongo-config:
+  uploads:
+  logs:
+
+networks:
+  certflow-net:
+    driver: bridge
